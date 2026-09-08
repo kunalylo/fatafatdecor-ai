@@ -414,6 +414,72 @@ export function sameCity(a, b) {
   return normalizeCityName(String(a).trim()).toLowerCase() === normalizeCityName(String(b).trim()).toLowerCase()
 }
 
+// ── Locating a decorator inside a served city ─────────────────────────
+// Reverse geocoders often name the DISTRICT or the neighbourhood rather than the city we serve
+// ("North 24 Parganas" for Kolkata, "Lalpur" for Ranchi, "Sector 45" for Gurgaon). Matching on
+// text alone therefore locked real decorators out of their own city. So we also match on
+// coordinates: if the decorator is standing within SERVICE_RADIUS_KM of a served city, that IS
+// their city, whatever the geocoder chose to call the spot.
+const CITY_COORDS = {
+  ranchi: { lat: 23.3441, lng: 85.3096 },
+  delhi: { lat: 28.6139, lng: 77.2090 },
+  'new delhi': { lat: 28.6139, lng: 77.2090 },
+  kolkata: { lat: 22.5726, lng: 88.3639 },
+  gurgaon: { lat: 28.4595, lng: 77.0266 },
+  gurugram: { lat: 28.4595, lng: 77.0266 },
+  pune: { lat: 18.5204, lng: 73.8567 },
+  hinjewadi: { lat: 18.5913, lng: 73.7389 },
+  hinjawadi: { lat: 18.5913, lng: 73.7389 },
+  mumbai: { lat: 19.0760, lng: 72.8777 },
+  bangalore: { lat: 12.9716, lng: 77.5946 },
+  bengaluru: { lat: 12.9716, lng: 77.5946 },
+  hyderabad: { lat: 17.3850, lng: 78.4867 },
+  chennai: { lat: 13.0827, lng: 80.2707 },
+  jaipur: { lat: 26.9124, lng: 75.7873 },
+  ahmedabad: { lat: 23.0225, lng: 72.5714 },
+  noida: { lat: 28.5355, lng: 77.3910 },
+  patna: { lat: 25.5941, lng: 85.1376 },
+  lucknow: { lat: 26.8467, lng: 80.9462 },
+  nagpur: { lat: 21.1458, lng: 79.0882 },
+  indore: { lat: 22.7196, lng: 75.8577 },
+  bhopal: { lat: 23.2599, lng: 77.4126 },
+  surat: { lat: 21.1702, lng: 72.8311 },
+  nashik: { lat: 19.9975, lng: 73.7898 },
+  nandurbar: { lat: 21.3667, lng: 74.2400 },
+}
+// How far from a city centre still counts as being "in" that city's service area.
+export const SERVICE_RADIUS_KM = 45
+
+export function cityCoords(city) {
+  if (!city) return null
+  const key = normalizeCityName(String(city).trim()).toLowerCase()
+  return CITY_COORDS[key] || null
+}
+
+export function distanceKm(a, b) {
+  const R = 6371, rad = (d) => (d * Math.PI) / 180
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng)
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(s))
+}
+
+// Nearest ACTIVE served city to a GPS fix, within the service radius. A city doc may carry its own
+// lat/lng (admin-set); otherwise we fall back to the built-in table above.
+export async function matchAllowedCityByCoords(db, lat, lng) {
+  if (lat == null || lng == null) return null
+  const here = { lat: Number(lat), lng: Number(lng) }
+  if (!Number.isFinite(here.lat) || !Number.isFinite(here.lng)) return null
+  const cities = await db.collection('allowed_cities').find({ active: true }).toArray()
+  let best = null
+  for (const c of cities) {
+    const coords = (Number.isFinite(c.lat) && Number.isFinite(c.lng)) ? { lat: c.lat, lng: c.lng } : cityCoords(c.name)
+    if (!coords) continue
+    const d = distanceKm(here, coords)
+    if (d <= SERVICE_RADIUS_KM && (!best || d < best.d)) best = { name: c.name, d }
+  }
+  return best ? best.name : null
+}
+
 // Find the first allowed-city name that appears in arbitrary text (a delivery address or a
 // reverse-geocoded location). The app only serves allowed cities, so the text reliably contains one.
 export async function matchAllowedCityInText(db, text) {

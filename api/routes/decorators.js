@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import crypto from 'crypto'
 import { connectToMongo } from '../db.js'
-import { hashPwd, sendWhatsApp, sendOtpSms, sendVerificationOtpEmail, asyncRoute, isCityAllowed, normalizeCityName, matchAllowedCityInText, decoratorCommitments, scheduleConflictAgainst, scheduleClashMessage, conflictDescriptor, sameCity, resolveOrderCity } from '../helpers.js'
+import { hashPwd, sendWhatsApp, sendOtpSms, sendVerificationOtpEmail, asyncRoute, isCityAllowed, normalizeCityName, matchAllowedCityInText, matchAllowedCityByCoords, decoratorCommitments, scheduleConflictAgainst, scheduleClashMessage, conflictDescriptor, sameCity, resolveOrderCity } from '../helpers.js'
 import { signToken, requireDp, requireAdmin } from '../jwt.js'
 import { VAPID_PUBLIC_KEY, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET } from '../config.js'
 import Razorpay from 'razorpay'
@@ -227,6 +227,11 @@ router.post('/dp/detect-city', requireDp, asyncRoute(async (req, res, ok, err) =
   if (!servedName && rawCity && await isCityAllowed(db, normalizeCityName(rawCity))) {
     servedName = normalizeCityName(rawCity)
   }
+  // Geocoders often report the district or neighbourhood instead of the city we serve
+  // ("North 24 Parganas" for Kolkata, "Lalpur" for Ranchi), which used to lock a decorator
+  // out of their own city. Coordinates are the source of truth: if they are standing inside a
+  // served city's radius, that is their city regardless of what the place was called.
+  if (!servedName) servedName = await matchAllowedCityByCoords(db, lat, lng)
   // ALWAYS set the decorator's city to where they actually are — the button must reflect their
   // real location, not stay pinned to a served city. Order-matching then naturally filters: a
   // decorator outside a service area simply matches no orders until they move into one.
