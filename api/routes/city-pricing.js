@@ -24,6 +24,16 @@ import { IMAGEKIT_PRIVATE_KEY } from '../config.js'
 
 const router = Router()
 
+// Adding, editing or deleting a CITY is full-admin only — a city's markup governs every design
+// priced under it. requireAdmin accepts sub-admins, so this backs the hidden buttons with a real
+// check. Design routes are deliberately NOT guarded: sub-admins price and manage designs.
+function requireFullAdmin(req, res, next) {
+  if (req.adminRole !== 'admin') {
+    return res.status(403).json({ error: 'Only a full admin can add, edit or delete a city' })
+  }
+  next()
+}
+
 
 // The two cities the business starts with. Seeded once, then fully admin-editable.
 const SEED_CITIES = [
@@ -70,7 +80,7 @@ router.get('/admin/pricing-cities', requireAdmin, asyncRoute(async (req, res, ok
   return ok(cities.map(({ _id, ...c }) => ({ ...c, design_count: byCity[c.id] || 0 })))
 }))
 
-router.post('/admin/pricing-cities', requireAdmin, asyncRoute(async (req, res, ok, err) => {
+router.post('/admin/pricing-cities', requireAdmin, requireFullAdmin, asyncRoute(async (req, res, ok, err) => {
   const db = await connectToMongo()
   await ensureCities(db)
   const name = String(req.body?.name || '').trim()
@@ -90,7 +100,7 @@ router.post('/admin/pricing-cities', requireAdmin, asyncRoute(async (req, res, o
   return ok({ ...clean, design_count: 0 })
 }))
 
-router.put('/admin/pricing-cities/:id', requireAdmin, asyncRoute(async (req, res, ok, err) => {
+router.put('/admin/pricing-cities/:id', requireAdmin, requireFullAdmin, asyncRoute(async (req, res, ok, err) => {
   const db = await connectToMongo()
   const current = await db.collection('pricing_cities').findOne({ id: req.params.id })
   if (!current) return err('City not found', 404)
@@ -133,7 +143,7 @@ router.put('/admin/pricing-cities/:id', requireAdmin, asyncRoute(async (req, res
   return ok({ ...clean, design_count, repriced: $set.markup_percent !== current.markup_percent })
 }))
 
-router.delete('/admin/pricing-cities/:id', requireAdmin, asyncRoute(async (req, res, ok, err) => {
+router.delete('/admin/pricing-cities/:id', requireAdmin, requireFullAdmin, asyncRoute(async (req, res, ok, err) => {
   const db = await connectToMongo()
   const r = await db.collection('pricing_cities').deleteOne({ id: req.params.id })
   if (!r.deletedCount) return err('City not found', 404)
